@@ -34,7 +34,7 @@ button.danger{color:var(--danger);font-weight:600}
   padding-top:env(safe-area-inset-top,0);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 12px}
 .bar h1{font-size:1.25rem;margin:0;font-weight:700;letter-spacing:-.01em}
-#count,#sel-count{color:var(--mute);font-size:.875rem}
+#count,#sel-count{color:var(--mute);font-size:.8rem;min-width:0}
 .spacer{flex:1}
 #tabs{display:flex;gap:6px;padding:0 12px 8px}
 #tabs button{padding:6px 14px;min-height:34px;border-radius:999px;background:transparent;color:var(--mute)}
@@ -46,7 +46,7 @@ button.danger{color:var(--danger);font-weight:600}
 .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:2px}
 .cell{position:relative;aspect-ratio:1;padding:0;border-radius:0;background:var(--surface);
   overflow:hidden;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-.cell img,.cell video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.cell img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .cell .play{position:absolute;right:6px;bottom:6px;width:22px;height:22px;border-radius:50%;
   background:rgba(0,0,0,.6);display:grid;place-items:center}
 .cell .play::after{content:"";border-left:8px solid #fff;border-top:5px solid transparent;
@@ -55,12 +55,23 @@ button.danger{color:var(--danger);font-weight:600}
 .cell.sel::before{content:"✓";position:absolute;left:6px;top:6px;z-index:2;width:22px;height:22px;
   border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:700;
   display:grid;place-items:center;font-size:14px}
-.cell.sel img,.cell.sel video{transform:scale(.9)}
+.cell.sel img{transform:scale(.9)}
 
 #empty{padding:56px 24px;max-width:460px;margin:0 auto;text-align:center}
 #empty h2{margin:0 0 8px;font-size:1.3rem}
 #empty p{color:var(--mute);line-height:1.5;margin:0 0 20px}
 #empty .actions{display:flex;flex-direction:column;gap:10px}
+
+dialog{border:0;border-radius:14px;padding:18px;background:var(--bg);color:var(--ink);
+  width:min(92vw,440px)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h2{margin:0 0 4px;font-size:1.1rem}
+dialog p{margin:0 0 12px;color:var(--mute);font-size:.85rem;line-height:1.4}
+#folder-list{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.folder{display:flex;align-items:center;gap:8px;background:var(--surface);border-radius:8px;padding:6px 6px 6px 12px}
+.folder span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder button{background:transparent;color:var(--danger);min-height:34px;padding:6px 10px}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end}
 
 #viewer{position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;flex-direction:column}
 #viewer button{background:rgba(255,255,255,.14);color:#fff}
@@ -90,9 +101,9 @@ button.danger{color:var(--danger);font-weight:600}
     <h1>Galería</h1>
     <span id="count"></span>
     <div class="spacer"></div>
-    <button id="btn-refresh" title="Volver a leer la carpeta" aria-label="Actualizar" hidden>↻</button>
+    <button id="btn-sync" title="Buscar fotos nuevas" hidden>Actualizar</button>
     <button id="btn-files">Archivos</button>
-    <button id="btn-open" class="primary">Carpeta</button>
+    <button id="btn-folders" class="primary">Carpetas</button>
   </div>
   <div id="bar-sel" class="bar" hidden>
     <button id="sel-cancel">Cancelar</button>
@@ -111,16 +122,25 @@ button.danger{color:var(--danger);font-weight:600}
 <main id="grid"></main>
 
 <section id="empty">
-  <h2>Elige la carpeta de tus fotos</h2>
-  <p>Toca «Abrir carpeta» y selecciona la carpeta donde tu teléfono guarda las fotos
-     (por ejemplo DCIM/Camera). Se ordenarán por la fecha del nombre del archivo y,
-     si no tiene fecha en el nombre, por los metadatos.</p>
+  <h2>Añade las carpetas de tus fotos</h2>
+  <p>Una página web no puede ver todo el teléfono: tú eliges qué carpetas incluir y la galería
+     las junta, ordenadas por fecha. Empieza por DCIM/Camera y añade después Pictures,
+     capturas de pantalla o la carpeta de WhatsApp.</p>
   <div class="actions">
-    <button id="btn-open2" class="primary">Abrir carpeta</button>
-    <button id="btn-resume" hidden></button>
+    <button id="btn-add2" class="primary">Añadir carpeta</button>
     <button id="btn-files2">Elegir archivos sueltos</button>
   </div>
 </section>
+
+<dialog id="folders">
+  <h2>Carpetas de la galería</h2>
+  <p>Todas se muestran juntas en una sola línea de tiempo. Quitar una carpeta no borra sus archivos.</p>
+  <div id="folder-list"></div>
+  <div class="dlg-actions">
+    <button id="dlg-close">Cerrar</button>
+    <button id="dlg-add" class="primary">Añadir carpeta</button>
+  </div>
+</dialog>
 
 <div id="viewer" hidden>
   <div class="v-top">
@@ -144,51 +164,57 @@ button.danger{color:var(--danger);font-weight:600}
 const $ = s => document.querySelector(s);
 const IMG_EXT = /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif)$/i;
 const VID_EXT = /\.(mp4|mov|m4v|3gp|webm|mkv|avi)$/i;
+const HAS_FS = "showDirectoryPicker" in window;
 
-let items = [];      // todos los archivos leídos
-let view = [];       // los que se muestran (filtrados y ordenados)
-let cells = [];      // botones del grid, mismo índice que view
-let filter = "all";
-let dirHandle = null;
+let roots = [];      // [{id, handle}] carpetas elegidas
+let items = [];      // {id,name,dir,handle,root,kind,ts,t,source,file?,thumb?}
+let view = [], cells = [];
+let filter = "all", current = -1, viewerUrl = null, syncing = false, openTok = 0;
 const selected = new Set();
-let current = -1;    // índice abierto en el visor
-let viewerUrl = null;
 
-/* ---------- Almacenamiento del handle de carpeta ---------- */
+/* ---------- IndexedDB: carpetas, índice y miniaturas ---------- */
 const idb = {
-  open(){ return new Promise((res, rej) => {
-    const r = indexedDB.open("galeria", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("kv");
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });},
-  async get(k){ const db = await this.open(); return new Promise((res, rej) => {
-    const q = db.transaction("kv").objectStore("kv").get(k);
-    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
-  });},
-  async set(k, v){ const db = await this.open(); return new Promise((res, rej) => {
-    const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k);
-    t.oncomplete = res; t.onerror = () => rej(t.error);
-  });}
+  db: null,
+  open(){
+    if (this.db) return this.db;
+    return this.db = new Promise((res, rej) => {
+      const r = indexedDB.open("galeria", 2);
+      r.onupgradeneeded = () => {
+        for (const s of ["kv", "thumbs"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s);
+      };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  },
+  async get(s, k){ const db = await this.open(); return new Promise((res, rej) => {
+    const q = db.transaction(s).objectStore(s).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(s, k, v){ const db = await this.open(); return new Promise((res, rej) => {
+    const t = db.transaction(s, "readwrite"); t.objectStore(s).put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
+  async del(s, k){ const db = await this.open(); return new Promise((res, rej) => {
+    const t = db.transaction(s, "readwrite"); t.objectStore(s).delete(k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 };
 
-/* ---------- Fecha: nombre -> EXIF -> fecha del archivo ---------- */
-// Acepta IMG_20261116_141258.jpg, IMG-20230218-WA0024.jpg, 2026-11-16 14.12.58, etc.
-const DATE_RE = /(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[-_. T]?([01]\d|2[0-3])([0-5]\d)([0-5]\d))?/;
+let saveT = 0;
+function saveIndex(){
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    const slim = items.filter(i => i.handle).map(({ id, name, dir, handle, root, kind, ts, t, source }) =>
+      ({ id, name, dir, handle, root, kind, ts, t, source }));
+    idb.set("kv", "index", slim).catch(() => {});
+  }, 600);
+}
+const saveRoots = () => idb.set("kv", "roots", roots).catch(() => {});
 
-function dateFromName(name, lastModified){
+/* ---------- Fecha: nombre -> fecha del archivo -> EXIF ---------- */
+// IMG_20261116_141258.jpg · IMG-20230218-WA0024.jpg · Screenshot_2023-02-18-10-11-12.png
+const DATE_RE = /(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[-_. T]?([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d))?/;
+
+function dateFromName(name){
   const m = DATE_RE.exec(name);
   if (!m) return null;
-  const y = +m[1], mo = +m[2] - 1, d = +m[3];
-  let date;
-  if (m[4] !== undefined){
-    date = new Date(y, mo, d, +m[4], +m[5], +m[6]);
-  } else {
-    // El nombre solo trae el día: toma la hora del archivo si cae el mismo día
-    const lm = new Date(lastModified);
-    date = (lm.getFullYear() === y && lm.getMonth() === mo && lm.getDate() === d)
-      ? lm : new Date(y, mo, d, 12, 0, 0);
-  }
-  return date.getTime() <= Date.now() + 864e5 ? date : null;
+  const t = m[4] !== undefined;
+  const d = t ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+              : new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0);
+  return d.getTime() <= Date.now() + 864e5 ? { ts: d.getTime(), t } : null;
 }
 
 async function exifDate(file){
@@ -219,7 +245,7 @@ async function exifDate(file){
         for (let i = 0; i < tag.count - 1; i++) s += String.fromCharCode(v.getUint8(t + p + i));
         const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(s);
         if (!m || m[1] === "0000") return null;
-        return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+        return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
       }
       if ((marker & 0xFF00) !== 0xFF00) break;
       off += 2 + len;
@@ -228,85 +254,141 @@ async function exifDate(file){
   return null;
 }
 
-async function makeItem(file, kind, dir){
-  let date = dateFromName(file.name, file.lastModified), source = "nombre del archivo";
-  if (!date && kind === "image" && /jpe?g$/i.test(file.name)){
-    date = await exifDate(file); source = "metadatos EXIF";
-  }
-  if (!date){ date = new Date(file.lastModified); source = "fecha del archivo"; }
-  return { name: file.name, file, dir, kind, date, source, ts: date.getTime(), thumb: null };
+async function pool(list, n, fn){
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length){ const it = list[i++]; try { await fn(it); } catch (e) {} }
+  }));
 }
+const fileOf = async it => it.file || (it.file = await it.handle.getFile());
 
-/* ---------- Lectura de carpetas ---------- */
-async function scanDir(dir, out){
+/* ---------- Sincronización (rápida: solo nombres, y archivos nuevos) ---------- */
+async function walk(dir, root, prefix, out){
+  const subs = [];
   for await (const [name, h] of dir.entries()){
-    if (name.startsWith(".")) continue; // .thumbnails, .trashed-..., etc.
-    if (h.kind === "directory"){ await scanDir(h, out); continue; }
+    if (name[0] === ".") continue; // .thumbnails, .trashed-…
+    if (h.kind === "directory"){ subs.push(walk(h, root, prefix + name + "/", out)); continue; }
     const kind = IMG_EXT.test(name) ? "image" : VID_EXT.test(name) ? "video" : null;
     if (!kind) continue;
-    try{
-      out.push(await makeItem(await h.getFile(), kind, dir));
-      if (out.length % 40 === 0) $("#count").textContent = "Leyendo… " + out.length;
-    } catch (e) {}
+    out.set(root.id + "/" + prefix + name, { name, dir, handle: h, root: root.id, kind });
+    if (out.size % 300 === 0) $("#count").textContent = "Leyendo… " + out.size;
   }
+  await Promise.all(subs);
 }
 
-async function loadDir(handle){
-  dirHandle = handle;
-  $("#count").textContent = "Leyendo…";
-  const out = [];
-  try { await scanDir(handle, out); }
-  catch (e){ toast("No se pudo leer la carpeta."); }
-  freeThumbs(); items = out; selected.clear(); render();
+async function permOf(root, ask){
+  try{
+    let p = await root.handle.queryPermission({ mode: "readwrite" });
+    if (p !== "granted" && ask) p = await root.handle.requestPermission({ mode: "readwrite" });
+    return p === "granted";
+  } catch (e){ return false; }
 }
 
-function loadFiles(fileList){
-  freeThumbs(); dirHandle = null; selected.clear();
-  Promise.all([...fileList].map(f => {
-    const kind = f.type.startsWith("video") || VID_EXT.test(f.name) ? "video" : "image";
-    return makeItem(f, kind, null);
-  })).then(list => { items = list; render(); });
+async function syncAll(ask){
+  if (syncing || !roots.length) return;
+  syncing = true; $("#count").textContent = "Leyendo…";
+  const ok = [];
+  for (const r of roots) if (await permOf(r, ask)) ok.push(r);
+  $("#btn-sync").hidden = false;
+  $("#btn-sync").classList.toggle("primary", ok.length < roots.length);
+  $("#btn-sync").textContent = ok.length < roots.length ? "Permitir y actualizar" : "Actualizar";
+
+  if (ok.length){
+    const found = new Map();
+    await Promise.all(ok.map(r => walk(r.handle, r, "", found).catch(() => {})));
+    const scanned = new Set(ok.map(r => r.id));
+    const old = new Map(items.map(i => [i.id, i]));
+    const next = items.filter(i => !i.root || !scanned.has(i.root)); // lo no escaneado se conserva
+    const fresh = [];
+    for (const [id, e] of found){
+      const prev = old.get(id);
+      if (prev){ prev.dir = e.dir; prev.handle = e.handle; next.push(prev); }
+      else fresh.push({ id, ...e });
+    }
+    // Fecha de los archivos nuevos: por nombre (sin abrir el archivo) o, si no, por getFile en paralelo
+    const undated = [];
+    for (const it of fresh){
+      const d = dateFromName(it.name);
+      if (d){ it.ts = d.ts; it.t = d.t; it.source = "nombre del archivo"; } else undated.push(it);
+    }
+    await pool(undated, 16, async it => {
+      const f = await fileOf(it);
+      it.ts = f.lastModified; it.t = true; it.source = "fecha del archivo";
+    });
+    for (const it of fresh) if (it.ts !== undefined) next.push(it);
+    items = next;
+    saveIndex();
+    refineExif(undated.filter(i => i.kind === "image" && /jpe?g$/i.test(i.name) && i.ts !== undefined));
+  }
+  syncing = false; render();
 }
 
-function freeThumbs(){
-  items.forEach(i => { if (i.thumb) URL.revokeObjectURL(i.thumb); i.thumb = null; });
+// EXIF en segundo plano, solo para fotos sin fecha en el nombre
+async function refineExif(list){
+  let changed = 0;
+  await pool(list, 6, async it => {
+    const ts = await exifDate(await fileOf(it));
+    if (ts && Math.abs(ts - it.ts) > 60000){ it.ts = ts; it.t = true; it.source = "metadatos EXIF"; changed++; }
+  });
+  if (changed){ saveIndex(); const y = scrollY; render(); scrollTo(0, y); }
 }
 
-/* ---------- Miniaturas ---------- */
+/* ---------- Miniaturas (se guardan en caché) ---------- */
 const queue = []; let running = 0;
 const thumbObs = new IntersectionObserver(es => {
   for (const e of es) if (e.isIntersecting){ thumbObs.unobserve(e.target); queue.push(e.target); }
   pump();
-}, { rootMargin: "500px" });
+}, { rootMargin: "300px" });
 
 function pump(){
-  while (running < 3 && queue.length){
+  while (running < 5 && queue.length){
     const cell = queue.shift(); running++;
-    paintThumb(cell).finally(() => { running--; pump(); });
+    paintThumb(cell).catch(() => {}).finally(() => { running--; pump(); });
   }
+}
+
+async function imageThumb(file){
+  const bmp = await createImageBitmap(file, { resizeWidth: 300, resizeQuality: "low" });
+  const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+  c.getContext("2d").drawImage(bmp, 0, 0); bmp.close();
+  return new Promise(r => c.toBlob(r, "image/jpeg", .72));
+}
+function videoThumb(file){
+  return new Promise(res => {
+    const v = document.createElement("video"), u = URL.createObjectURL(file);
+    v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = u;
+    const done = b => { URL.revokeObjectURL(u); v.removeAttribute("src"); res(b); };
+    const timer = setTimeout(() => done(null), 8000);
+    v.onerror = () => { clearTimeout(timer); done(null); };
+    v.onloadeddata = () => { v.currentTime = Math.min(.5, (v.duration || 1) / 2); };
+    v.onseeked = () => {
+      clearTimeout(timer);
+      const c = document.createElement("canvas"), s = 300 / (v.videoWidth || 300);
+      c.width = 300; c.height = Math.round((v.videoHeight || 300) * s);
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob(done, "image/jpeg", .7);
+    };
+  });
 }
 
 async function paintThumb(cell){
   const it = view[+cell.dataset.i]; if (!it) return;
-  if (it.kind === "video"){
-    it.thumb = it.thumb || URL.createObjectURL(it.file);
-    const v = document.createElement("video");
-    v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = it.thumb + "#t=0.1";
-    cell.prepend(v);
-    const p = document.createElement("i"); p.className = "play"; cell.append(p);
-    return;
-  }
   if (!it.thumb){
-    try{
-      const bmp = await createImageBitmap(it.file, { resizeWidth: 300, resizeQuality: "low" });
-      const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
-      c.getContext("2d").drawImage(bmp, 0, 0); bmp.close();
-      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .72));
-      it.thumb = URL.createObjectURL(blob);
-    } catch (e){ it.thumb = URL.createObjectURL(it.file); }
+    let blob = it.id ? await idb.get("thumbs", it.id).catch(() => null) : null;
+    if (!blob){
+      const f = await fileOf(it).catch(() => null); // sin permiso: se queda vacío hasta sincronizar
+      if (f){
+        blob = it.kind === "video" ? await videoThumb(f) : await imageThumb(f).catch(() => null);
+        if (blob && it.handle) idb.set("thumbs", it.id, blob).catch(() => {});
+      }
+    }
+    if (blob) it.thumb = URL.createObjectURL(blob);
   }
-  const img = document.createElement("img");
-  img.alt = ""; img.decoding = "async"; img.src = it.thumb; cell.prepend(img);
+  if (it.thumb){
+    const img = document.createElement("img");
+    img.alt = ""; img.decoding = "async"; img.src = it.thumb; cell.prepend(img);
+  }
+  if (it.kind === "video"){ const p = document.createElement("i"); p.className = "play"; cell.append(p); }
 }
 
 /* ---------- Dibujo del grid ---------- */
@@ -319,16 +401,17 @@ function render(){
   thumbObs.disconnect(); queue.length = 0;
   grid.textContent = ""; cells = [];
 
-  const hasItems = items.length > 0;
-  $("#empty").hidden = hasItems;
-  $("#btn-refresh").hidden = !dirHandle;
-  const photos = items.filter(i => i.kind === "image").length;
-  $("#count").textContent = hasItems ? `${photos} fotos · ${items.length - photos} videos` : "";
-  if (!hasItems) showResume();
+  const has = items.length > 0;
+  $("#empty").hidden = has || syncing;
+  $("#btn-sync").hidden = !roots.length;
+  if (!syncing){
+    const photos = items.filter(i => i.kind === "image").length;
+    $("#count").textContent = has ? `${photos} fotos · ${items.length - photos} videos` : "";
+  }
 
   let lastKey = "", row = null, head = null, n = 0;
   view.forEach((it, idx) => {
-    const d = it.date, key = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+    const d = new Date(it.ts), key = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
     if (key !== lastKey){
       if (head) head.insertAdjacentHTML("beforeend", `<small>${n}</small>`);
       lastKey = key; n = 0;
@@ -338,8 +421,7 @@ function render(){
     }
     n++;
     const b = document.createElement("button");
-    b.className = "cell"; b.dataset.i = idx;
-    b.setAttribute("aria-label", it.name);
+    b.className = "cell"; b.dataset.i = idx; b.setAttribute("aria-label", it.name);
     if (selected.has(it)) b.classList.add("sel");
     row.append(b); cells.push(b); thumbObs.observe(b);
   });
@@ -366,7 +448,6 @@ grid.addEventListener("click", e => {
   const i = +c.dataset.i;
   selected.size ? toggle(i) : openViewer(i);
 });
-
 function toggle(i){
   const it = view[i];
   selected.has(it) ? selected.delete(it) : selected.add(it);
@@ -382,9 +463,21 @@ $("#sel-cancel").onclick = () => { selected.clear(); cells.forEach(c => c.classL
 $("#sel-share").onclick = () => shareItems([...selected]);
 $("#sel-del").onclick = () => deleteItems([...selected]);
 
-/* ---------- Compartir y eliminar ---------- */
+/* ---------- Permisos, compartir y eliminar ---------- */
+async function filesOf(list){
+  try { return await Promise.all(list.map(fileOf)); }
+  catch (e){
+    // Falta el permiso de alguna carpeta: se pide (seguimos dentro del toque del usuario)
+    for (const id of new Set(list.map(i => i.root))){
+      const r = roots.find(x => x.id === id); if (r) await permOf(r, true);
+    }
+    return await Promise.all(list.map(fileOf));
+  }
+}
+
 async function shareItems(list){
-  const files = list.map(i => i.file);
+  let files;
+  try { files = await filesOf(list); } catch (e){ toast("No se pudo leer el archivo. Toca «Actualizar» y concede el permiso."); return; }
   if (!navigator.canShare || !navigator.canShare({ files })){
     toast("Este navegador no puede compartir estos archivos."); return;
   }
@@ -394,43 +487,51 @@ async function shareItems(list){
 
 async function deleteItems(list){
   if (!list.length) return;
-  if (list.some(i => !i.dir)){
-    toast("Para eliminar, abre una carpeta con el botón «Carpeta»."); return;
-  }
+  if (list.some(i => !i.dir)){ toast("Para eliminar, añade la carpeta desde «Carpetas»."); return; }
   const txt = list.length === 1 ? "¿Eliminar este archivo?" : `¿Eliminar ${list.length} archivos?`;
   if (!confirm(txt + "\nSe borrará del teléfono y no se puede deshacer.")) return;
   let ok = 0, fail = 0;
   for (const it of list){
-    try { await it.dir.removeEntry(it.name); ok++; items = items.filter(x => x !== it); selected.delete(it); if (it.thumb) URL.revokeObjectURL(it.thumb); }
-    catch (e){ fail++; }
+    try{
+      await it.dir.removeEntry(it.name); ok++;
+      items = items.filter(x => x !== it); selected.delete(it);
+      if (it.thumb) URL.revokeObjectURL(it.thumb);
+      idb.del("thumbs", it.id).catch(() => {});
+    } catch (e){ fail++; }
   }
+  saveIndex();
   const wasOpen = !$("#viewer").hidden;
   render();
   if (wasOpen){ view.length ? openViewer(Math.min(current, view.length - 1), true) : history.back(); }
-  toast(fail ? `Eliminados ${ok}. No se pudieron eliminar ${fail} (revisa el permiso de la carpeta).` : `Eliminados ${ok}.`);
+  toast(fail ? `Eliminados ${ok}. No se pudieron eliminar ${fail} (falta permiso de escritura).` : `Eliminados ${ok}.`);
 }
 
 /* ---------- Visor ---------- */
-const fmtShort = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtTime = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDay = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
 
-function openViewer(i, keepHistory){
+async function openViewer(i, keepHistory){
+  const tok = ++openTok, it = view[i];
+  let file;
+  try { file = (await filesOf([it]))[0]; } catch (e){}
+  if (tok !== openTok) return;
+  if (!file){ toast("No se pudo abrir. Toca «Actualizar» y concede el permiso."); return; }
   current = i;
-  const it = view[i], stage = $("#v-stage");
   if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-  viewerUrl = URL.createObjectURL(it.file);
-  stage.textContent = "";
+  viewerUrl = URL.createObjectURL(file);
+  const stage = $("#v-stage"); stage.textContent = "";
   const el = document.createElement(it.kind === "video" ? "video" : "img");
   el.src = viewerUrl;
-  if (it.kind === "video"){ el.controls = true; el.autoplay = true; el.playsInline = true; }
-  else el.alt = it.name;
+  if (it.kind === "video"){ el.controls = true; el.autoplay = true; el.playsInline = true; } else el.alt = it.name;
   stage.append(el);
   $("#v-info").innerHTML = "<b></b><span></span>";
-  $("#v-info b").textContent = fmtShort.format(it.date);
+  $("#v-info b").textContent = (it.t ? fmtTime : fmtDay).format(new Date(it.ts));
   $("#v-info span").textContent = it.name + " · fecha por " + it.source;
   $("#v-prev").hidden = i === 0; $("#v-next").hidden = i === view.length - 1;
   if ($("#viewer").hidden){ $("#viewer").hidden = false; if (!keepHistory) history.pushState({ viewer: 1 }, ""); }
 }
 function hideViewer(){
+  openTok++;
   $("#viewer").hidden = true; $("#v-stage").textContent = "";
   if (viewerUrl){ URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
   if (cells[current]) cells[current].scrollIntoView({ block: "center" });
@@ -458,46 +559,67 @@ $("#v-stage").addEventListener("touchend", e => {
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
 });
 
-/* ---------- Botones, filtros y arranque ---------- */
-async function pickFolder(){
-  if (!window.showDirectoryPicker){
-    toast("Tu navegador no permite abrir carpetas. Usa «Archivos».");
-    return;
-  }
+/* ---------- Carpetas ---------- */
+const dlg = $("#folders");
+function renderFolders(){
+  const list = $("#folder-list"); list.textContent = "";
+  if (!roots.length){ list.innerHTML = "<p>Aún no hay carpetas.</p>"; return; }
+  roots.forEach(r => {
+    const d = document.createElement("div"); d.className = "folder";
+    const s = document.createElement("span"); s.textContent = r.handle.name;
+    const b = document.createElement("button"); b.textContent = "Quitar";
+    b.onclick = () => {
+      roots = roots.filter(x => x !== r); saveRoots();
+      items = items.filter(i => i.root !== r.id); saveIndex();
+      renderFolders(); render();
+    };
+    d.append(s, b); list.append(d);
+  });
+}
+function openFolders(){
+  if (!HAS_FS){ fileInput.click(); return; }
+  renderFolders(); dlg.showModal();
+}
+async function addFolder(){
+  if (!HAS_FS){ toast("Este navegador no puede abrir carpetas. Usa «Archivos»."); return; }
   try{
     const h = await showDirectoryPicker({ id: "galeria", mode: "readwrite" });
-    await idb.set("dir", h).catch(() => {});
-    await loadDir(h);
+    for (const r of roots) if (await r.handle.isSameEntry(h)){ toast("Esa carpeta ya está añadida."); return; }
+    roots.push({ id: Math.random().toString(36).slice(2, 8), handle: h });
+    await saveRoots();
+    if (dlg.open){ renderFolders(); dlg.close(); }
+    await syncAll(true);
   } catch (e){
     if (e.name !== "AbortError") toast("No se pudo abrir esa carpeta. Prueba con otra, por ejemplo DCIM/Camera.");
   }
 }
-$("#btn-open").onclick = pickFolder;
-$("#btn-open2").onclick = pickFolder;
-$("#btn-refresh").onclick = () => dirHandle && loadDir(dirHandle);
+$("#btn-folders").onclick = openFolders;
+$("#btn-add2").onclick = addFolder;
+$("#dlg-add").onclick = addFolder;
+$("#dlg-close").onclick = () => dlg.close();
+$("#btn-sync").onclick = () => syncAll(true);
+
+/* ---------- Archivos sueltos (sin caché, solo compartir y ver) ---------- */
 const fileInput = $("#file-input");
 $("#btn-files").onclick = $("#btn-files2").onclick = () => fileInput.click();
-fileInput.onchange = () => { if (fileInput.files.length) loadFiles(fileInput.files); fileInput.value = ""; };
+fileInput.onchange = async () => {
+  const list = [...fileInput.files]; fileInput.value = "";
+  const add = list.map((f, i) => {
+    const kind = f.type.startsWith("video") || VID_EXT.test(f.name) ? "video" : "image";
+    const d = dateFromName(f.name);
+    return { id: "f" + Date.now() + "-" + i, name: f.name, file: f, kind,
+             ts: d ? d.ts : f.lastModified, t: d ? d.t : true, source: d ? "nombre del archivo" : "fecha del archivo" };
+  });
+  items = items.concat(add); render();
+  refineExif(add.filter(i => i.source === "fecha del archivo" && i.kind === "image" && /jpe?g$/i.test(i.name)));
+};
 
+/* ---------- Filtros y arranque ---------- */
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   filter = b.dataset.f;
   document.querySelectorAll("#tabs button").forEach(x => x.setAttribute("aria-pressed", x === b));
   render();
 });
-
-let savedHandle = null;
-async function showResume(){
-  if (!savedHandle) return;
-  const b = $("#btn-resume");
-  b.textContent = "Continuar con «" + savedHandle.name + "»";
-  b.hidden = false;
-  b.onclick = async () => {
-    try{
-      if ((await savedHandle.requestPermission({ mode: "readwrite" })) === "granted") await loadDir(savedHandle);
-      else toast("Sin permiso no se puede leer la carpeta.");
-    } catch (e){ toast("No se pudo reabrir la carpeta. Elígela de nuevo."); }
-  };
-}
 
 let toastTimer = 0;
 function toast(msg){
@@ -506,18 +628,20 @@ function toast(msg){
 }
 
 (async function init(){
-  if (!window.showDirectoryPicker){
-    $("#btn-open").hidden = $("#btn-open2").hidden = true;
-    $("#empty p").textContent = "Este navegador no puede abrir carpetas completas. Toca «Elegir archivos sueltos» y selecciona tus fotos y videos. Para eliminar fotos desde la galería usa Chrome en Android.";
+  if (!HAS_FS){
+    $("#btn-add2").hidden = true;
+    $("#empty p").textContent = "Este navegador no puede abrir carpetas. Toca «Elegir archivos sueltos» y selecciona tus fotos y videos. Para eliminar desde la galería usa Chrome en Android.";
   }
-  render();
   try{
-    savedHandle = await idb.get("dir");
-    if (savedHandle){
-      if ((await savedHandle.queryPermission({ mode: "readwrite" })) === "granted") await loadDir(savedHandle);
-      else showResume();
+    roots = (await idb.get("kv", "roots")) || [];
+    if (!roots.length){ // migración desde la versión anterior (una sola carpeta)
+      const old = await idb.get("kv", "dir");
+      if (old){ roots = [{ id: "main", handle: old }]; saveRoots(); }
     }
+    items = (await idb.get("kv", "index")) || [];
   } catch (e){}
+  render();                 // ← aquí ya se ve todo lo guardado, sin escanear
+  if (roots.length) syncAll(false);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 </script>
